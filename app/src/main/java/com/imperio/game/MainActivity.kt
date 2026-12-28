@@ -113,6 +113,7 @@ private fun ImperioGame() {
         if (!running) return@LaunchedEffect
         var aiTicks = 0
         var secondTicks = 0
+        var growthTicks = 0
         while (true) {
             delay(50)
             shots.toList().forEach { shot ->
@@ -129,7 +130,11 @@ private fun ImperioGame() {
                     shots.remove(shot)
                 }
             }
-            lands.forEach { if (it.owner != 0 && it.troops < 999) it.troops++ }
+            growthTicks++
+            if (growthTicks >= 50) {
+                growthTicks = 0
+                lands.forEach { if (it.owner != 0 && it.troops < 999) it.troops++ }
+            }
             aiTicks++; secondTicks++
             if (secondTicks >= 20) {
                 secondTicks = 0
@@ -201,7 +206,7 @@ private fun ImperioGame() {
                             val pts = project(lands, size.width, size.height, currentYaw, currentPitch, currentZoom)
                             val hit = pts.indices.filter { pts[it] != null }
                                 .minByOrNull { i -> hypot(pts[i]!!.x - tap.x, pts[i]!!.y - tap.y) }
-                                ?.takeIf { hypot(pts[it]!!.x - tap.x, pts[it]!!.y - tap.y) < 23f * zoom }
+                                ?.takeIf { hypot(pts[it]!!.x - tap.x, pts[it]!!.y - tap.y) < 23f * currentZoom }
                             if (hit != null) {
                                 if (lands[hit].owner == 1) {
                                     if (hit in selected) selected.remove(hit) else selected.add(hit)
