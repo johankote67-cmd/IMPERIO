@@ -181,6 +181,10 @@ private fun ImperioGame() {
             Text("500 territorios • 20 colores disponibles • Partida sin conexión", color = Color.LightGray, fontSize = 12.sp)
         }
         if (lands.isNotEmpty()) {
+            val frameVersion = revision
+            val currentYaw by rememberUpdatedState(yaw)
+            val currentPitch by rememberUpdatedState(pitch)
+            val currentZoom by rememberUpdatedState(zoom)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Canvas(Modifier.fillMaxSize()
                     .pointerInput(Unit) {
@@ -191,10 +195,10 @@ private fun ImperioGame() {
                             revision++
                         }
                     }
-                    .pointerInput(running, mode, selected.toList(), yaw, pitch, zoom, revision) {
+                    .pointerInput(running, mode, selected.toList()) {
                         detectTapGestures { tap ->
                             if (!running) return@detectTapGestures
-                            val pts = project(lands, size.width, size.height, yaw, pitch, zoom)
+                            val pts = project(lands, size.width, size.height, currentYaw, currentPitch, currentZoom)
                             val hit = pts.indices.filter { pts[it] != null }
                                 .minByOrNull { i -> hypot(pts[i]!!.x - tap.x, pts[i]!!.y - tap.y) }
                                 ?.takeIf { hypot(pts[it]!!.x - tap.x, pts[it]!!.y - tap.y) < 23f * zoom }
