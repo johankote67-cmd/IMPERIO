@@ -21,46 +21,287 @@ import kotlinx.coroutines.delay
 import kotlin.math.*
 import kotlin.random.Random
 
-private enum class Mode(val title: String) { TIERRA("TIERRA"), BARCO("BARCO"), AVION("AVIÓN"), BOMBA("BOMBA") }
-private data class Vec(val x: Float, val y: Float, val z: Float)
-private data class Land(val id: Int, val p: Vec, var owner: Int, var troops: Int, val neighbors: MutableList<Int> = mutableListOf())
-private data class Shot(val from: Int, val to: Int, val owner: Int, var t: Float = 0f)
+private enum class Mode(val label: String) { LAND("TIERRA"), SHIP("BARCO"), PLANE("AVIÓN"), BOMB("BOMBA") }
+private data class Vec3(val x: Float, val y: Float, val z: Float)
+private data class Territory(val id: Int, val point: Vec3, var owner: Int, var troops: Int, val neighbors: MutableList<Int> = mutableListOf())
+private data class Projectile(val from: Int, val to: Int, val owner: Int, var progress: Float = 0f)
+
+private val colors = listOf(
+    Color(0xFFB8C2D1), Color(0xFF238BE6), Color(0xFFE64B4B), Color(0xFF35B86B),
+    Color(0xFFFFC247), Color(0xFF9B59B6), Color(0xFF16A6A1), Color(0xFFE67E22),
+    Color(0xFFEC407A), Color(0xFF78909C), Color(0xFF8BC34A), Color(0xFF5C6BC0),
+    Color(0xFFD4AC0D), Color(0xFF00ACC1), Color(0xFF8D6E63), Color(0xFF7CB342),
+    Color(0xFFAB47BC), Color(0xFFEF5350), Color(0xFF26A69A), Color(0xFF202020)
+)
 
 class MainActivity : ComponentActivity() {
- override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); window.decorView.systemUiVisibility = 5894 or 1024 or 512; setContent { GameScreen() } }
+    @Suppress("DEPRECATION")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.systemUiVisibility = 5894 or 1024 or 512
+        setContent { MaterialTheme { ImperioGame() } }
+    }
 }
 
-@Composable private fun GameScreen() {
- val palette = listOf(Color(0xFFB8C2D1), Color(0xFF238BE6), Color(0xFFE64B4B), Color(0xFF35B86B), Color(0xFFFFC247))
- val lands = remember { mutableStateListOf<Land>().apply { addAll(world()) } }
- val shots = remember { mutableStateListOf<Shot>() }
- val chosen = remember { mutableStateListOf<Int>() }
- var mode by remember { mutableStateOf(Mode.TIERRA) }
- var yaw by remember { mutableFloatStateOf(0f) }; var pitch by remember { mutableFloatStateOf(.1f) }; var zoom by remember { mutableFloatStateOf(1f) }
- var message by remember { mutableStateOf("Selecciona territorios azules y después un objetivo.") }
- LaunchedEffect(Unit) { while (true) { delay(16); shots.toList().forEach { it.t += .022f; if (it.t >= 1f) { val dst = lands[it.to]; if (dst.owner == it.owner) dst.troops++ else { dst.troops--; if (dst.troops < 0) { dst.owner = it.owner; dst.troops = 1 } }; shots.remove(it) } }; lands.filter { it.owner != 0 }.forEach { if (it.troops < 999) it.troops++ }; if (Random.nextFloat() < .015f) { val enemies = lands.filter { it.owner in 2..4 && it.troops > 8 }; enemies.forEach { e -> val target = e.neighbors.firstOrNull { lands[it].owner != e.owner }; if (target != null && Random.nextFloat() < .12f) fire(listOf(e.id), target, lands, shots) } } } }
- Column(Modifier.fillMaxSize().background(Color(0xFF071321)).padding(8.dp)) {
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { Text("IMPERIO", color = Color(0xFFFFD166), fontSize = 23.sp); Text("GLOBO ESTRATÉGICO  •  " + lands.count { it.owner == 1 } + " territorios", color = Color.White); Button(onClick = { lands.clear(); lands.addAll(world()); shots.clear(); chosen.clear(); message = "Nuevo mundo." }) { Text("NUEVO MUNDO") } }
-  Box(Modifier.weight(1f).fillMaxWidth()) {
-   Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectDragGestures { c, d -> c.consume(); yaw += d.x / size.width * 3f; pitch = (pitch + d.y / size.height * 2f).coerceIn(-1.2f, 1.2f) } }.pointerInput(mode, chosen.toList(), yaw, pitch, zoom) { detectTapGestures { tap -> val pts = project(lands, size.width, size.height, yaw, pitch, zoom); val hit = pts.indices.filter { pts[it] != null }.minByOrNull { i -> hypot(pts[i]!!.x - tap.x, pts[i]!!.y - tap.y) }?.takeIf { hypot(pts[it]!!.x - tap.x, pts[it]!!.y - tap.y) < 26f * zoom }; if (hit != null) { val dst = lands[hit]; if (mode == Mode.BOMBA) { dst.troops = (dst.troops - 20).coerceAtLeast(0); message = "Bomba: -20 tropas." } else if (dst.owner == 1) { if (hit in chosen) chosen.remove(hit) else chosen.add(hit); message = chosen.size.toString() + " territorios seleccionados." } else { val valid = chosen.filter { mode != Mode.TIERRA || lands[it].neighbors.contains(hit) }; if (valid.isNotEmpty()) { if (mode == Mode.AVION) dst.troops = (dst.troops - 10).coerceAtLeast(0); fire(valid, hit, lands, shots, if (mode == Mode.AVION) 1.5f else 1f); chosen.clear(); message = "Ataque lanzado: bolitas en vuelo." } else message = "Selecciona territorios propios y un objetivo válido." } } } }) {
-    val cx = size.width/2; val cy = size.height/2; val r = min(size.width,size.height)*.39f*zoom
-    drawCircle(Brush.radialGradient(listOf(Color(0xFF1B6594),Color(0xFF06101D)), Offset(cx,cy), r),r,Offset(cx,cy)); drawCircle(Color(0xFF4DA6D8),r,Offset(cx,cy),style=Stroke(2f))
-    val pts = project(lands,size.width,size.height,yaw,pitch,zoom)
-    lands.forEachIndexed { i,t -> val p=pts[i] ?: return@forEachIndexed; val rad=(3.5f+sqrt(t.troops.toFloat())*.22f)*zoom; drawCircle(palette[t.owner],rad,p); drawCircle(if(i in chosen) Color.White else Color(0x9907192B),rad,p,style=Stroke(if(i in chosen) 2.5f else .8f)) }
-    shots.forEach { s -> val a=pts[s.from] ?: return@forEach; val b=pts[s.to] ?: return@forEach; val f=s.t.coerceIn(0f,1f); val p=Offset(a.x+(b.x-a.x)*f,a.y+(b.y-a.y)*f-sin(f*PI).toFloat()*22f); drawLine(Color(0x99FFFFFF),a,p,2f); drawCircle(Color.White,4f,p); drawCircle(palette[s.owner],2.5f,p) }
-   }
-   Row(Modifier.align(Alignment.BottomEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) { Button(onClick={zoom=(zoom/1.2f).coerceAtLeast(.65f)}){Text("−")}; Button(onClick={zoom=(zoom*1.2f).coerceAtMost(2.5f)}){Text("+")}; Button(onClick={chosen.clear();chosen.addAll(lands.filter{it.owner==1}.map{it.id})}){Text("TODOS")} }
-  }
-  Text(message,color=Color.White,fontSize=12.sp,modifier=Modifier.padding(4.dp))
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){ Mode.entries.forEach { m -> Button(onClick={mode=m;message=when(m){Mode.TIERRA->"Ataque terrestre a territorios vecinos.";Mode.BARCO->"Modo barco seleccionado.";Mode.AVION->"Avión: -10 tropas y 50% más bolitas.";Mode.BOMBA->"Bomba: reduce 20 tropas."}},modifier=Modifier.weight(1f),colors=ButtonDefaults.buttonColors(containerColor=if(mode==m) Color(0xFF9A6B20) else Color(0xFF1D3557))){Text(m.title,fontSize=11.sp)} } }
- }
+@Composable
+private fun ImperioGame() {
+    var empireCount by remember { mutableIntStateOf(6) }
+    var difficulty by remember { mutableIntStateOf(1) }
+    var running by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("Configura la partida y pulsa COMENZAR.") }
+    var mode by remember { mutableStateOf(Mode.LAND) }
+    var yaw by remember { mutableFloatStateOf(0f) }
+    var pitch by remember { mutableFloatStateOf(0.12f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var revision by remember { mutableIntStateOf(0) }
+    var bombCd by remember { mutableIntStateOf(0) }
+    var shipCd by remember { mutableIntStateOf(0) }
+    var planeCd by remember { mutableIntStateOf(0) }
+    val lands = remember { mutableStateListOf<Territory>() }
+    val shots = remember { mutableStateListOf<Projectile>() }
+    val selected = remember { mutableStateListOf<Int>() }
+
+    fun newGame() {
+        lands.clear(); lands.addAll(makeWorld(empireCount))
+        shots.clear(); selected.clear()
+        result = ""; bombCd = 0; shipCd = 0; planeCd = 0
+        yaw = 0f; pitch = 0.12f; zoom = 1f
+        message = "Selecciona tus territorios azules y después un objetivo."
+        running = true; revision++
+    }
+
+    fun attack(targetId: Int) {
+        if (selected.isEmpty()) { message = "Primero selecciona territorios azules."; return }
+        val target = lands[targetId]
+        if (target.owner == 1) { message = "Selecciona un territorio rival."; return }
+        val sources = selected.map { lands[it] }.filter { it.owner == 1 && it.troops > 1 }
+        if (sources.isEmpty()) { message = "No hay tropas disponibles."; selected.clear(); return }
+        when (mode) {
+            Mode.LAND -> {
+                val adjacent = sources.filter { targetId in it.neighbors }
+                if (adjacent.isEmpty()) { message = "Por tierra solo puedes atacar territorios vecinos."; return }
+                launch(adjacent, targetId, 1f, shots)
+            }
+            Mode.SHIP -> {
+                if (shipCd > 0) { message = "Barco recargando: ${shipCd}s"; return }
+                launch(sources, targetId, 1f, shots); shipCd = 10
+            }
+            Mode.PLANE -> {
+                if (planeCd > 0) { message = "Avión recargando: ${planeCd}s"; return }
+                target.troops = (target.troops - 10).coerceAtLeast(0)
+                launch(sources, targetId, 1.5f, shots); planeCd = 25
+            }
+            Mode.BOMB -> {
+                if (bombCd > 0) { message = "Bomba recargando: ${bombCd}s"; return }
+                val nearest = sources.minByOrNull { dist(it.point, target.point) } ?: return
+                target.troops = (target.troops - 20).coerceAtLeast(0)
+                shots.add(Projectile(nearest.id, targetId, 1, 0.05f)); bombCd = 40
+            }
+        }
+        selected.clear()
+        message = when (mode) {
+            Mode.LAND -> "Ataque terrestre lanzado."
+            Mode.SHIP -> "Barco enviado. Recarga: 10 segundos."
+            Mode.PLANE -> "Ataque aéreo: -10 tropas y 50% más proyectiles."
+            Mode.BOMB -> "Bomba lanzada: -20 tropas. Recarga: 40 segundos."
+        }
+        revision++
+    }
+
+    LaunchedEffect(running, difficulty) {
+        if (!running) return@LaunchedEffect
+        var aiTicks = 0
+        var secondTicks = 0
+        while (true) {
+            delay(50)
+            shots.toList().forEach { shot ->
+                shot.progress += 0.018f
+                if (shot.progress >= 1f) {
+                    val target = lands.getOrNull(shot.to)
+                    if (target != null) {
+                        if (target.owner == shot.owner) target.troops = (target.troops + 1).coerceAtMost(999)
+                        else {
+                            target.troops--
+                            if (target.troops < 0) { target.owner = shot.owner; target.troops = 1 }
+                        }
+                    }
+                    shots.remove(shot)
+                }
+            }
+            lands.forEach { if (it.owner != 0 && it.troops < 999) it.troops++ }
+            aiTicks++; secondTicks++
+            if (secondTicks >= 20) {
+                secondTicks = 0
+                if (bombCd > 0) bombCd--
+                if (shipCd > 0) shipCd--
+                if (planeCd > 0) planeCd--
+            }
+            val interval = when (difficulty) { 0 -> 52; 1 -> 32; else -> 20 }
+            if (aiTicks >= interval) {
+                aiTicks = 0
+                lands.filter { it.owner in 2..empireCount && it.troops >= 7 }
+                    .shuffled().take(if (difficulty == 2) 5 else 3).forEach { source ->
+                        val target = source.neighbors.map { lands[it] }
+                            .filter { it.owner != source.owner && it.troops < source.troops }
+                            .minByOrNull { it.troops }
+                        if (target != null && Random.nextFloat() < if (difficulty == 0) 0.22f else 0.42f)
+                            launch(listOf(source), target.id, 1f, shots)
+                    }
+            }
+            if (lands.none { it.owner == 1 } && shots.none { it.owner == 1 }) {
+                result = "DERROTA"; message = "Tu imperio ha sido eliminado."; running = false
+            } else if (lands.none { it.owner in 2..empireCount }) {
+                result = "VICTORIA"; message = "Has conquistado todos los imperios rivales."; running = false
+            }
+            revision++
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color(0xFF071321)).padding(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("IMPERIO", color = Color(0xFFFFD166), fontSize = 24.sp)
+            Text(if (lands.isEmpty()) "ESTRATEGIA GLOBAL" else "TERRITORIOS: ${lands.count { it.owner == 1 }}  •  SELECCIÓN: ${selected.size}", color = Color.White, fontSize = 12.sp)
+            if (running) Button(onClick = { running = false; result = "PAUSA"; message = "Partida pausada." }) { Text("PAUSAR") }
+            else Button(onClick = { newGame() }) { Text(if (lands.isEmpty()) "COMENZAR" else "NUEVA PARTIDA") }
+        }
+        if (lands.isEmpty()) {
+            Text("Número de imperios: $empireCount", color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(4, 6, 8, 10, 12, 16, 20).forEach { n ->
+                    FilterChip(selected = empireCount == n, onClick = { empireCount = n }, label = { Text("$n") })
+                }
+            }
+            Text("Dificultad", color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("FÁCIL", "NORMAL", "DIFÍCIL").forEachIndexed { i, label ->
+                    FilterChip(selected = difficulty == i, onClick = { difficulty = i }, label = { Text(label) })
+                }
+            }
+            Text("500 territorios • 20 colores disponibles • Partida sin conexión", color = Color.LightGray, fontSize = 12.sp)
+        }
+        if (lands.isNotEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Canvas(Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            yaw += drag.x / size.width * 3.4f
+                            pitch = (pitch + drag.y / size.height * 2.4f).coerceIn(-1.25f, 1.25f)
+                            revision++
+                        }
+                    }
+                    .pointerInput(running, mode, selected.toList(), yaw, pitch, zoom, revision) {
+                        detectTapGestures { tap ->
+                            if (!running) return@detectTapGestures
+                            val pts = project(lands, size.width, size.height, yaw, pitch, zoom)
+                            val hit = pts.indices.filter { pts[it] != null }
+                                .minByOrNull { i -> hypot(pts[i]!!.x - tap.x, pts[i]!!.y - tap.y) }
+                                ?.takeIf { hypot(pts[it]!!.x - tap.x, pts[it]!!.y - tap.y) < 23f * zoom }
+                            if (hit != null) {
+                                if (lands[hit].owner == 1) {
+                                    if (hit in selected) selected.remove(hit) else selected.add(hit)
+                                    message = "${selected.size} territorios seleccionados."
+                                } else attack(hit)
+                                revision++
+                            }
+                        }
+                    }) {
+                    val cx = size.width / 2f; val cy = size.height / 2f
+                    val radius = min(size.width, size.height) * 0.39f * zoom
+                    drawCircle(Brush.radialGradient(listOf(Color(0xFF1B6594), Color(0xFF06101D)), Offset(cx, cy), radius), radius, Offset(cx, cy))
+                    drawCircle(Color(0xFF4DA6D8), radius, Offset(cx, cy), style = Stroke(2f))
+                    val pts = project(lands, size.width, size.height, yaw, pitch, zoom)
+                    lands.forEachIndexed { i, territory ->
+                        val p = pts[i] ?: return@forEachIndexed
+                        val r = (3.2f + sqrt(territory.troops.toFloat()) * 0.20f) * zoom
+                        drawCircle(colors[territory.owner], r, p)
+                        drawCircle(if (i in selected) Color.White else Color(0x9907192B), r, p, style = Stroke(if (i in selected) 2.5f else 0.8f))
+                    }
+                    shots.forEach { shot ->
+                        val a = pts.getOrNull(shot.from) ?: return@forEach
+                        val b = pts.getOrNull(shot.to) ?: return@forEach
+                        val f = shot.progress.coerceIn(0f, 1f)
+                        val p = Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f - sin(f * PI).toFloat() * 20f)
+                        drawLine(Color(0x99FFFFFF), a, p, 1.8f)
+                        drawCircle(Color.White, 3.5f, p)
+                        drawCircle(colors[shot.owner], 2f, p)
+                    }
+                }
+                Row(Modifier.align(Alignment.BottomEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(onClick = { zoom = (zoom / 1.2f).coerceAtLeast(0.7f); revision++ }) { Text("−") }
+                    Button(onClick = { zoom = (zoom * 1.2f).coerceAtMost(2.7f); revision++ }) { Text("+") }
+                    Button(onClick = { selected.clear(); selected.addAll(lands.filter { it.owner == 1 }.map { it.id }); revision++ }) { Text("TODOS") }
+                }
+                if (result.isNotEmpty()) {
+                    Surface(Modifier.align(Alignment.Center), color = Color(0xEE10263A)) {
+                        Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(result, color = Color(0xFFFFD166), fontSize = 26.sp)
+                            Text(message, color = Color.White)
+                            Button(onClick = { newGame() }) { Text("VOLVER A JUGAR") }
+                        }
+                    }
+                }
+            }
+            Text(message, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Mode.values().forEach { m ->
+                    Button(onClick = { mode = m; message = when (m) {
+                        Mode.LAND -> "Tierra: solo territorios vecinos."
+                        Mode.SHIP -> "Barco: ataque a cualquier territorio. Recarga 10 s."
+                        Mode.PLANE -> "Avión: -10 tropas y 50% más proyectiles. Recarga 25 s."
+                        Mode.BOMB -> "Bomba: -20 tropas. Recarga 40 s."
+                    } }, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (mode == m) Color(0xFF9A6B20) else Color(0xFF1D3557))) {
+                        Text(m.label, fontSize = 10.sp)
+                    }
+                }
+            }
+            Text("BARCO ${shipCd}s  •  AVIÓN ${planeCd}s  •  BOMBA ${bombCd}s", color = Color.LightGray, fontSize = 10.sp)
+        }
+    }
 }
 
-private fun world(): List<Land> {
- val pts=(0 until 500).map { i -> val y=1f-2f*(i+.5f)/500; val r=sqrt(1f-y*y); val a=i*2.3999632f; Vec(r*cos(a),y,r*sin(a)) }
- val out=pts.mapIndexed { i,p -> val owner=when { p.x>.55f->1; p.x<-.55f->2; p.z>.55f->3; else->4 }; Land(i,p,owner,Random.nextInt(3,13)) }
- out.forEach { t -> t.neighbors.addAll(out.asSequence().filter{it.id!=t.id}.sortedBy{(it.p.x-t.p.x).pow(2)+(it.p.y-t.p.y).pow(2)+(it.p.z-t.p.z).pow(2)}.take(6).map{it.id}) }
- out.filter{it.owner==1}.take(5).forEach{it.troops=25}; return out
+private fun makeWorld(empireCount: Int): List<Territory> {
+    val count = 500
+    val points = (0 until count).map { i ->
+        val y = 1f - 2f * (i + 0.5f) / count
+        val r = sqrt(1f - y * y); val a = i * 2.3999632f
+        Vec3(r * cos(a), y, r * sin(a))
+    }
+    val result = points.mapIndexed { i, p ->
+        val sector = ((atan2(p.z, p.x) + PI) / (2.0 * PI) * empireCount).toInt().coerceIn(0, empireCount - 1)
+        Territory(i, p, sector + 1, Random.nextInt(4, 13))
+    }
+    result.forEach { t ->
+        t.neighbors.addAll(result.asSequence().filter { it.id != t.id }.sortedBy { dist(t.point, it.point) }.take(6).map { it.id })
+    }
+    result.filter { it.owner == 1 }.shuffled().take(5).forEach { it.troops = 25 }
+    return result
 }
-private fun project(ts:List<Land>,w:Float,h:Float,yaw:Float,pitch:Float,zoom:Float):List<Offset?> { val r=min(w,h)*.39f*zoom; return ts.map { val v=it.p; val x=v.x*cos(yaw)+v.z*sin(yaw); val z0=v.z*cos(yaw)-v.x*sin(yaw); val y=v.y*cos(pitch)-z0*sin(pitch); val z=v.y*sin(pitch)+z0*cos(pitch); if(z<-.05f)null else Offset(w/2+x*r,h/2-y*r) } }
-private fun fire(ids:List<Int>,target:Int,lands:List<Land>,shots:MutableList<Shot>,factor:Float=1f) { ids.forEach { id -> val src=lands[id]; if(src.troops<1)return@forEach; val n=src.troops; src.troops=0; repeat((n*factor).toInt().coerceIn(1,100)) { shots.add(Shot(id,target,src.owner,Random.nextFloat()*.15f)) } } }
+
+private fun dist(a: Vec3, b: Vec3): Float =
+    (a.x - b.x).pow(2) + (a.y - b.y).pow(2) + (a.z - b.z).pow(2)
+
+private fun project(lands: List<Territory>, w: Float, h: Float, yaw: Float, pitch: Float, zoom: Float): List<Offset?> {
+    val r = min(w, h) * 0.39f * zoom
+    val cy = cos(yaw); val sy = sin(yaw); val cp = cos(pitch); val sp = sin(pitch)
+    return lands.map { t ->
+        val x = t.point.x * cy + t.point.z * sy
+        val z0 = t.point.z * cy - t.point.x * sy
+        val y = t.point.y * cp - z0 * sp
+        val z = t.point.y * sp + z0 * cp
+        if (z < -0.05f) null else Offset(w / 2f + x * r, h / 2f - y * r)
+    }
+}
+
+private fun launch(sources: List<Territory>, target: Int, factor: Float, shots: MutableList<Projectile>) {
+    sources.forEach { source ->
+        if (source.troops <= 1) return@forEach
+        val count = source.troops - 1
+        source.troops = 1
+        repeat((count * factor).toInt().coerceIn(1, 120)) {
+            shots.add(Projectile(source.id, target, source.owner, Random.nextFloat() * 0.12f))
+        }
+    }
+}
