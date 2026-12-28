@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -203,7 +204,7 @@ private fun ImperioGame() {
                     .pointerInput(running, mode, selected.toList()) {
                         detectTapGestures { tap ->
                             if (!running) return@detectTapGestures
-                            val pts = project(lands, size.width, size.height, currentYaw, currentPitch, currentZoom)
+                            val pts = project(lands, size.width.toFloat(), size.height.toFloat(), currentYaw, currentPitch, currentZoom)
                             val hit = pts.indices.filter { pts[it] != null }
                                 .minByOrNull { i -> hypot(pts[i]!!.x - tap.x, pts[i]!!.y - tap.y) }
                                 ?.takeIf { hypot(pts[it]!!.x - tap.x, pts[it]!!.y - tap.y) < 23f * currentZoom }
