@@ -225,7 +225,7 @@ private fun ImperioGame() {
                     lands.forEachIndexed { i, territory ->
                         val p = pts[i] ?: return@forEachIndexed
                         val r = (3.2f + sqrt(territory.troops.toFloat()) * 0.20f) * zoom
-                        drawCircle(colors[territory.owner], r, p)
+                        drawCircle(factionColor(territory.owner), r, p)
                         drawCircle(if (i in selected) Color.White else Color(0x9907192B), r, p, style = Stroke(if (i in selected) 2.5f else 0.8f))
                     }
                     shots.forEach { shot ->
@@ -235,7 +235,7 @@ private fun ImperioGame() {
                         val p = Offset(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f - sin(f * PI).toFloat() * 20f)
                         drawLine(Color(0x99FFFFFF), a, p, 1.8f)
                         drawCircle(Color.White, 3.5f, p)
-                        drawCircle(colors[shot.owner], 2f, p)
+                        drawCircle(factionColor(shot.owner), 2f, p)
                     }
                 }
                 Row(Modifier.align(Alignment.BottomEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -271,6 +271,9 @@ private fun ImperioGame() {
         }
     }
 }
+
+private fun factionColor(owner: Int): Color =
+    if (owner <= 0) Color(0xFF607080) else colors[(owner - 1).coerceIn(0, colors.lastIndex)]
 
 private fun makeWorld(empireCount: Int): List<Territory> {
     val count = 500
